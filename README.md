@@ -1,101 +1,103 @@
+> **Idioma / Language:** **English** · [Español](README.es.md)
+
 # 🔎 hybrid-retriever
 
-**Recuperación híbrida para RAG: BM25 (léxico) + búsqueda vectorial (semántica) + reranking con cross-encoder**, y una **respuesta generada con citas** sobre lo recuperado. Implementado desde cero, con un comparador que te deja *ver por qué falla* un retriever solo y por qué el híbrido lo arregla.
+**Hybrid retrieval for RAG: BM25 (lexical) + vector search (semantic) + cross-encoder reranking**, plus a **generated answer with citations** over what was retrieved. Built from scratch, with a comparator that lets you *see why* a single retriever fails and why the hybrid fixes it.
 
 ---
 
-## El problema
+## The problem
 
-La mayoría de los sistemas RAG usan **un solo retriever** y cuando alucinan, la culpa no suele ser del modelo de lenguaje: es que **el retriever trajo los fragmentos equivocados**. Y cada estrategia falla de una forma distinta:
+Most RAG systems use **a single retriever**, and when they hallucinate, the language model usually isn't to blame: it's that **the retriever pulled the wrong chunks**. And each strategy fails in a different way:
 
-- **BM25 (búsqueda por palabras clave)** es preciso con nombres, siglas y términos exactos… pero **no entiende sinónimos**. Si preguntás por "coche eléctrico" y el documento dice "vehículo a batería", no lo encuentra.
-- **Búsqueda vectorial (semántica)** entiende el significado y los sinónimos… pero a veces trae cosas **temáticamente cercanas pero off-topic**, y se le escapan los términos literales (un código de producto, un apellido).
+- **BM25 (keyword search)** is precise with names, acronyms and exact terms… but it **doesn't understand synonyms**. If you ask for "electric car" and the document says "battery-powered vehicle", it won't find it.
+- **Vector search (semantic)** understands meaning and synonyms… but sometimes pulls things that are **topically close yet off-topic**, and it misses literal terms (a product code, a surname).
 
-Cada uno tapa el hueco del otro. La pregunta no es *cuál* usar, sino *cómo combinarlos bien*.
+Each one covers the other's blind spot. The question isn't *which* to use, but *how to combine them well*.
 
-## La solución
+## The solution
 
-Un pipeline de recuperación de los que usan los buscadores serios:
+A retrieval pipeline like the ones serious search engines use:
 
 ```
-        consulta
-           ├── BM25 (léxico)   → candidatos por palabras clave
-           └── Denso (coseno)  → candidatos por significado
+        query
+           ├── BM25 (lexical)  → candidates by keywords
+           └── Dense (cosine)  → candidates by meaning
                       │
-                RRF (fusión)   → un único ranking, robusto a escalas distintas
+                RRF (fusion)   → a single ranking, robust to different scales
                       │
-                Reranking      → un cross-encoder reordena el puñado final
+                Reranking      → a cross-encoder reorders the final handful
                       │
-              Generación       → el modelo responde citando solo lo recuperado
+              Generation       → the model answers citing only what was retrieved
                       │
-            respuesta + fuentes
+            answer + sources
 ```
 
-1. **BM25** y **denso** recuperan, cada uno, sus mejores candidatos.
-2. **Reciprocal Rank Fusion (RRF)** los combina usando solo la *posición* de cada documento (no los scores crudos, que están en escalas incomparables). Un documento que aparece arriba en ambas listas sube.
-3. Un **cross-encoder** lee consulta y documento **juntos** y reordena ese puñado final con mucha más precisión que los retrievers rápidos.
-4. El **modelo de chat** redacta la respuesta apoyándose **solo en los documentos recuperados y citando con `[N]`** — la defensa anti-alucinación: si las fuentes no alcanzan, lo dice en vez de inventar.
+1. **BM25** and **dense** each retrieve their best candidates.
+2. **Reciprocal Rank Fusion (RRF)** combines them using only each document's *position* (not the raw scores, which live on incomparable scales). A document that ranks high in both lists rises.
+3. A **cross-encoder** reads query and document **together** and reorders that final handful far more precisely than the fast retrievers.
+4. The **chat model** writes the answer relying **only on the retrieved documents and citing with `[N]`** — the anti-hallucination defense: if the sources aren't enough, it says so instead of making things up.
 
-Cada pieza de recuperación está implementada a mano (BM25 Okapi, RRF, similitud coseno) para que se entienda el *por qué*, no solo el *cómo*.
+Every retrieval piece is hand-implemented (Okapi BM25, RRF, cosine similarity) so you understand the *why*, not just the *how*.
 
-## Por qué importa (el caso que lo demuestra)
+## Why it matters (the case that proves it)
 
-Con el corpus de ejemplo, la consulta **"por qué falla un RAG"**:
+With the example corpus, the query **"why does a RAG fail"**:
 
-- **BM25** trae arriba *"Evaluación de retrieval"* (tiene la palabra "falla"/"retrieval") y **se pierde** *"Síntomas de un RAG que falla"*, que habla de "alucina" e "irrelevantes" sin usar las mismas palabras.
-- El **retriever denso** sí captura ese documento por significado.
-- El **híbrido** los trae a los dos y el reranking pone arriba el más relevante.
+- **BM25** ranks *"Retrieval evaluation"* on top (it contains the words "fail"/"retrieval") and **misses** *"Symptoms of a failing RAG"*, which talks about "hallucinates" and "irrelevant" without using the same words.
+- The **dense retriever** does capture that document by meaning.
+- The **hybrid** brings both, and reranking puts the most relevant one on top.
 
-Eso es, en una frase, *por qué falla el RAG* con un solo retriever — y cómo se arregla.
+That's, in one sentence, *why RAG fails* with a single retriever — and how it's fixed.
 
 ## Demo
 
-### Comparador en terminal
+### Terminal comparator
 
 ```bash
-python -m src.main --corpus examples/corpus.jsonl "por qué falla un RAG"
+python -m src.main --corpus examples/corpus.jsonl "why does a RAG fail"
 ```
 
-Imprime la **respuesta generada con citas** y debajo **tres tablas lado a lado** (BM25 / vectorial / híbrido) para la misma consulta, así ves dónde gana cada una. Sin argumento de consulta, entra en modo interactivo. Con `--no-answer` muestra solo el retrieval; con `--no-rerank` desactiva el reranking.
+Prints the **generated answer with citations** and below it **three side-by-side tables** (BM25 / vector / hybrid) for the same query, so you see where each one wins. With no query argument, it enters interactive mode. `--no-answer` shows retrieval only; `--no-rerank` disables reranking.
 
-### App visual (Streamlit)
+### Visual app (Streamlit)
 
 ```bash
 streamlit run app.py
 ```
 
-Tres columnas comparativas, slider de `top-k` y toggle de reranking.
+Three comparison columns, a `top-k` slider and a reranking toggle.
 
-> La rama **vectorial** necesita Ollama corriendo (`ollama serve`). El **BM25** y la fusión funcionan sin red.
+> The **vector** branch needs Ollama running (`ollama serve`). **BM25** and fusion work with no network.
 
-## Arquitectura
+## Architecture
 
-| Módulo | Rol |
+| Module | Role |
 |--------|-----|
-| [src/corpus.py](src/corpus.py) | `Doc` y carga de corpus JSONL (la fuente es intercambiable). |
-| [src/bm25.py](src/bm25.py) | **BM25 Okapi** desde cero: índice invertido, IDF, normalización por longitud. |
-| [src/dense.py](src/dense.py) | Retriever **semántico**: embeddings + similitud coseno con NumPy. |
-| [src/fusion.py](src/fusion.py) | **Reciprocal Rank Fusion**: combina rankings por posición, no por score. |
-| [src/rerank.py](src/rerank.py) | **Reranking**: cross-encoder real (opcional) con *fallback léxico* determinista. |
-| [src/hybrid.py](src/hybrid.py) | `HybridRetriever`: orquesta las cuatro etapas y expone cada una por separado. |
-| [src/answer.py](src/answer.py) | **Generación RAG**: respuesta con citas `[N]` apoyada solo en lo recuperado. |
-| [src/llm.py](src/llm.py) | Único punto que toca la red: embeddings y chat vía Ollama. |
-| [app.py](app.py) · [src/main.py](src/main.py) | App Streamlit y CLI comparativos. |
+| [src/corpus.py](src/corpus.py) | `Doc` and JSONL corpus loading (the source is swappable). |
+| [src/bm25.py](src/bm25.py) | **Okapi BM25** from scratch: inverted index, IDF, length normalization. |
+| [src/dense.py](src/dense.py) | **Semantic** retriever: embeddings + cosine similarity with NumPy. |
+| [src/fusion.py](src/fusion.py) | **Reciprocal Rank Fusion**: combines rankings by position, not by score. |
+| [src/rerank.py](src/rerank.py) | **Reranking**: real cross-encoder (optional) with a deterministic *lexical fallback*. |
+| [src/hybrid.py](src/hybrid.py) | `HybridRetriever`: orchestrates the four stages and exposes each separately. |
+| [src/answer.py](src/answer.py) | **RAG generation**: answer with `[N]` citations grounded only in what was retrieved. |
+| [src/llm.py](src/llm.py) | The single point that touches the network: embeddings and chat via Ollama. |
+| [app.py](app.py) · [src/main.py](src/main.py) | Streamlit app and comparison CLI. |
 
-### Sobre el reranking sin dependencias pesadas
+### On reranking without heavy dependencies
 
-El reranker tiene una interfaz desacoplada con **dos implementaciones**:
+The reranker has a decoupled interface with **two implementations**:
 
-- **`CrossEncoderReranker`** — un cross-encoder real (`cross-encoder/ms-marco-MiniLM-L-6-v2`) si tenés instalado `sentence-transformers`.
-- **`LexicalReranker`** — un fallback determinista por solapamiento de términos, para que el proyecto **arranque y se testee sin descargar modelos ni tocar la red**.
+- **`CrossEncoderReranker`** — a real cross-encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) if you have `sentence-transformers` installed.
+- **`LexicalReranker`** — a deterministic fallback based on term overlap, so the project **runs and is tested without downloading models or touching the network**.
 
-`get_reranker()` elige automáticamente. Para activar el cross-encoder real:
+`get_reranker()` picks automatically. To enable the real cross-encoder:
 
 ```bash
 pip install sentence-transformers
 ```
 
-## Instalación
+## Installation
 
 ```bash
 python -m venv .venv && .venv\Scripts\activate   # Windows
@@ -103,7 +105,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Para la rama vectorial, con [Ollama](https://ollama.com) instalado:
+For the vector branch, with [Ollama](https://ollama.com) installed:
 
 ```bash
 ollama pull nomic-embed-text
@@ -116,11 +118,11 @@ ollama serve
 pytest -q
 ```
 
-32 tests, **todos con mocks: sin red, sin Ollama, deterministas**. Cubren BM25 (ranking, IDF no negativo, términos fuera del corpus), el denso (coseno, top-k), RRF (fusión por posición, pesos), el reranking (fallback léxico, que no colapse a cero sin solapamiento), la generación RAG (citas numeradas, no llama al modelo sin documentos) y el pipeline híbrido completo (caso léxico+semántico combinado).
+32 tests, **all with mocks: no network, no Ollama, deterministic**. They cover BM25 (ranking, non-negative IDF, terms outside the corpus), the dense retriever (cosine, top-k), RRF (fusion by position, weights), reranking (lexical fallback, no collapse to zero without overlap), RAG generation (numbered citations, doesn't call the model with no documents) and the full hybrid pipeline (combined lexical+semantic case).
 
 ## Stack
 
-Python · NumPy · BM25 Okapi (propio) · RRF (propio) · embeddings + chat Ollama · cross-encoder (sentence-transformers, opcional) · Streamlit · Rich · pytest
+Python · NumPy · Okapi BM25 (own) · RRF (own) · Ollama embeddings + chat · cross-encoder (sentence-transformers, optional) · Streamlit · Rich · pytest
 
 ---
 
