@@ -1,0 +1,10 @@
+numpy>=1.26.0
+requests>=2.31.0
+python-dotenv>=1.0.0
+rich>=13.0.0
+streamlit>=1.30.0
+pytest>=8.0.0
+
+# Opcional: reranking con cross-encoder real. Sin esto, se usa un fallback
+# léxico (la librería funciona igual). Descomentá para máxima calidad:
+# sentence-transformers>=2.2.0
